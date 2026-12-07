@@ -19,8 +19,10 @@ class ElementFixture {
     this.listeners.set(type, listeners);
   }
 
-  click() {
-    for (const listener of this.listeners.get("click") ?? []) listener();
+  click() { this.emit("click"); }
+
+  emit(type, event) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
   setAttribute(name, value) {
@@ -56,6 +58,7 @@ function createCarouselFixture() {
   const next = new ElementFixture();
   const status = new ElementFixture();
   const carousel = new ElementFixture();
+  const stage = new ElementFixture();
 
   carousel.querySelectorAll = selector => {
     if (selector === "[data-carousel-slide]") return slides;
@@ -66,11 +69,14 @@ function createCarouselFixture() {
     "[data-carousel-previous]": previous,
     "[data-carousel-next]": next,
     "[data-carousel-status]": status,
+    "[data-carousel-stage]": stage,
   })[selector] ?? null;
 
   return {
     document: { querySelector: selector => selector === "[data-apple-carousel]" ? carousel : null },
     slides,
+    carousel,
+    stage,
     indicators,
     previous,
     next,
@@ -118,4 +124,38 @@ test("a selected indicator shows its screen and announces the matching position"
   assert.equal(fixture.slides[3].hidden, false);
   assert.equal(fixture.indicators[3].getAttribute("aria-current"), "true");
   assert.match(fixture.status.textContent, /4 de 7.*CRM/);
+});
+
+test("keyboard navigation wraps and supports jump to first and last", () => {
+  const f = createCarouselFixture();
+  startCarousel(f);
+  let count = 0;
+  const go = key => f.carousel.emit("keydown", { key, preventDefault: () => count++ });
+  go("End");
+  assert.equal(f.slides[6].hidden, false);
+  go("ArrowRight");
+  assert.equal(f.slides[0].hidden, false);
+  go("ArrowLeft");
+  assert.equal(f.slides[6].hidden, false);
+  go("Home");
+  assert.equal(f.slides[0].hidden, false);
+  go("Tab");
+  assert.equal(count, 4);
+});
+test("horizontal swipe changes the slide without hijacking vertical movement or pinch", () => {
+  const f = createCarouselFixture();
+  startCarousel(f);
+  const p = (clientX, clientY) => ({ clientX, clientY });
+  const swipe = (from, to) => {
+    f.stage.emit("touchstart", { touches: from });
+    f.stage.emit("touchend", { changedTouches: [to] });
+  };
+  swipe([p(180, 100)], p(90, 110));
+  assert.equal(f.slides[1].hidden, false);
+  swipe([p(90, 60)], p(100, 190));
+  assert.equal(f.slides[1].hidden, false);
+  swipe([p(180, 100), p(145, 120)], p(40, 100));
+  assert.equal(f.slides[1].hidden, false);
+  swipe([p(80, 100)], p(160, 105));
+  assert.equal(f.slides[0].hidden, false);
 });
